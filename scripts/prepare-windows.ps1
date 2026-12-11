@@ -12,31 +12,22 @@ foreach ($path in @($cmakePath, $editorPath, $panelHeaderPath, $panelSourcePath)
     }
 }
 
+# Keep the upstream CMake target name intact. Only change the visible product
+# and company metadata; renaming the target had caused a malformed CMake file.
 $cmake = Get-Content -Raw $cmakePath
-$replacements = @{
-    'juce_add_plugin(Sydrahynth' = 'juce_add_plugin(hydra'
-    'target_sources(Sydrahynth' = 'target_sources(hydra'
-    'target_include_directories(Sydrahynth' = 'target_include_directories(hydra'
-    'target_compile_definitions(Sydrahynth' = 'target_compile_definitions(hydra'
-    'target_link_libraries(Sydrahynth' = 'target_link_libraries(hydra'
-    'target_compile_options(Sydrahynth' = 'target_compile_options(hydra'
-    'PRODUCT_NAME "Sydrahynth"' = 'PRODUCT_NAME "hydra"'
-    'COMPANY_NAME "sydrahynth"' = 'COMPANY_NAME "hydra"'
-    'PLUGIN_MANUFACTURER_CODE Sydr' = 'PLUGIN_MANUFACTURER_CODE Hydr'
-    'PLUGIN_CODE Sdhy' = 'PLUGIN_CODE Hydr'
-    'FORMATS VST3 LV2 Standalone' = 'FORMATS VST3 Standalone'
-}
-foreach ($pattern in $replacements.Keys) {
-    $cmake = $cmake.Replace($pattern, $replacements[$pattern])
-}
+$cmake = $cmake.Replace('PRODUCT_NAME "Sydrahynth"', 'PRODUCT_NAME "hydra"')
+$cmake = $cmake.Replace('COMPANY_NAME "sydrahynth"', 'COMPANY_NAME "hydra"')
+$cmake = $cmake.Replace('PLUGIN_MANUFACTURER_CODE Sydr', 'PLUGIN_MANUFACTURER_CODE Hydr')
+$cmake = $cmake.Replace('PLUGIN_CODE Sdhy', 'PLUGIN_CODE Hydr')
+$cmake = $cmake.Replace('FORMATS VST3 LV2 Standalone', 'FORMATS VST3 Standalone')
 Set-Content -Path $cmakePath -Value $cmake -NoNewline -Encoding utf8
 
 $editor = Get-Content -Raw $editorPath
 $editor = $editor.Replace('"Sydrahynth"', '"hydra"')
 Set-Content -Path $editorPath -Value $editor -NoNewline -Encoding utf8
 
-# Right-click toggles a physical button's pressed state. This is intentionally
-# implemented in the plugin's panel adapter, not in the firmware emulator.
+# Right-click toggles a physical button's pressed state. This is implemented
+# in the plugin panel adapter, not in the firmware emulator.
 $header = Get-Content -Raw $panelHeaderPath
 $headerNeedle = '    bool shiftLatched_ = false, shiftForGesture_ = false;'
 if (!$header.Contains($headerNeedle)) { throw "Could not locate PanelView mouse-state declaration; upstream source may have changed." }
@@ -74,7 +65,6 @@ $buttonNeedle = @'
 '@
 $buttonReplacement = @'
         const int id = kButtons[active_.index].id;
-        // A normal click must not cancel a button that is explicitly right-held.
         if (rightHeldButtons_[static_cast<std::size_t>(id)])
             break;
         if (id == kShiftButton) {
@@ -123,4 +113,4 @@ if (!$panel.Contains($heldNeedle)) { throw "Could not locate button held-state d
 $panel = $panel.Replace($heldNeedle, $heldReplacement)
 Set-Content -Path $panelSourcePath -Value $panel -NoNewline -Encoding utf8
 
-Write-Host "Prepared hydra branding and persistent right-click button holds."
+Write-Host "Prepared hydra product metadata and persistent right-click button holds."
