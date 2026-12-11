@@ -1,0 +1,56 @@
+name: Windows VST3
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    name: Build hydra VST3 (Windows x64)
+    runs-on: windows-latest
+    steps:
+      - name: Check out hydra and Sydrahynth foundation
+        uses: actions/checkout@v5
+        with:
+          submodules: recursive
+
+      - name: Configure MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Show toolchain
+        shell: pwsh
+        run: |
+          cmake --version
+          ninja --version
+          cl
+
+      - name: Fetch pinned native dependencies
+        shell: bash
+        run: bash upstream/scripts/fetch-deps.sh
+
+      - name: Apply hydra Windows branding and formats
+        shell: pwsh
+        run: ./scripts/prepare-windows.ps1
+
+      - name: Configure
+        shell: pwsh
+        run: cmake -S upstream -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DHYDRA_BUILD_PLUGIN=ON
+
+      - name: Build VST3
+        shell: pwsh
+        run: cmake --build build --config Release --target hydra
+
+      - name: Upload VST3
+        uses: actions/upload-artifact@v4
+        with:
+          name: hydra-windows-x64-vst3
+          path: build/hydra_artefacts/Release/VST3/hydra.vst3
+          if-no-files-found: error
