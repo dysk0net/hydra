@@ -123,4 +123,12 @@ if (!$panel.Contains($heldNeedle)) { throw "Could not locate button held-state d
 $panel = $panel.Replace($heldNeedle, $heldReplacement)
 Set-Content -Path $panelSourcePath -Value $panel -NoNewline -Encoding utf8
 
+
+# MSVC exposes the timestamp-counter intrinsic through <intrin.h>, not the
+# GCC/Clang umbrella header <x86intrin.h>.
+$busPath = Join-Path $root "src\bus.cpp"
+$bus = Get-Content -Raw $busPath
+$bus = $bus.Replace('#include <x86intrin.h>', '#if defined(_MSC_VER)`r`n#include <intrin.h>`r`n#else`r`n#include <x86intrin.h>`r`n#endif')
+Set-Content -Path $busPath -Value $bus -NoNewline -Encoding utf8
+
 Write-Host "Prepared hydra product metadata and persistent right-click button holds."
