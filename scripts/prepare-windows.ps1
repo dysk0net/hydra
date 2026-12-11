@@ -3,9 +3,13 @@ $ErrorActionPreference = "Stop"
 $root = Join-Path $PSScriptRoot "..\upstream"
 $cmakePath = Join-Path $root "CMakeLists.txt"
 $editorPath = Join-Path $root "plugin\HydraEditor.cpp"
+$panelHeaderPath = Join-Path $root "plugin\PanelView.h"
+$panelSourcePath = Join-Path $root "plugin\PanelView.cpp"
 
-if (!(Test-Path $cmakePath) -or !(Test-Path $editorPath)) {
-    throw "The Sydrahynth submodule is missing. Check out the repository with submodules enabled."
+foreach ($path in @($cmakePath, $editorPath, $panelHeaderPath, $panelSourcePath)) {
+    if (!(Test-Path $path)) {
+        throw "Required Sydrahynth source is missing: $path. Check out the repository with submodules enabled."
+    }
 }
 
 $cmake = Get-Content -Raw $cmakePath
@@ -31,4 +35,92 @@ $editor = Get-Content -Raw $editorPath
 $editor = $editor.Replace('"Sydrahynth"', '"hydra"')
 Set-Content -Path $editorPath -Value $editor -NoNewline -Encoding utf8
 
-Write-Host "Prepared upstream sources for the hydra Windows VST3 target."
+# Right-click toggles a physical button's pressed state. This is intentionally
+# implemented in the plugin's panel adapter, not in the firmware emulator.
+$header = Get-Content -Raw $panelHeaderPath
+$headerNeedle = '    bool shiftLatched_ = false, shiftForGesture_ = false;'
+if (!$header.Contains($headerNeedle)) { throw "Could not locate PanelView mouse-state declaration; upstream source may have changed." }
+$header = $header.Replace($headerNeedle, $headerNeedle + "`r`n    std::array<bool, hydra::FrontPanel::kButtons> rightHeldButtons_{};  // right-click toggled holds")
+Set-Content -Path $panelHeaderPath -Value $header -NoNewline -Encoding utf8
+
+$panel = Get-Content -Raw $panelSourcePath
+$mouseDownNeedle = @'
+    active_ = targetAt(toCanvas(e.position));
+    dragStartY_ = e.position.y;
+    dragAccumulator_ = 0;
+'@
+$mouseDownReplacement = @'
+    active_ = targetAt(toCanvas(e.position));
+    dragStartY_ = e.position.y;
+    dragAccumulator_ = 0;
+
+    // Right-click on any button toggles a persistent hardware-style hold.
+    if (active_.kind == Target::Kind::Button && e.mods.isRightButtonDown()) {
+        const int id = kButtons[active_.index].id;
+        bool& held = rightHeldButtons_[static_cast<std::size_t>(id)];
+        held = !held;
+        processor_.panelInput({Input::Kind::Button, id, held ? 1 : 0, 0, 0});
+        active_ = {};
+        repaint();
+        return;
+    }
+'@
+if (!$panel.Contains($mouseDownNeedle)) { throw "Could not locate PanelView::mouseDown insertion point." }
+$panel = $panel.Replace($mouseDownNeedle, $mouseDownReplacement)
+
+$buttonNeedle = @'
+        const int id = kButtons[active_.index].id;
+        if (id == kShiftButton) {
+'@
+$buttonReplacement = @'
+        const int id = kButtons[active_.index].id;
+        // A normal click must not cancel a button that is explicitly right-held.
+        if (rightHeldButtons_[static_cast<std::size_t>(id)])
+            break;
+        if (id == kShiftButton) {
+'@
+if (!$panel.Contains($buttonNeedle)) { throw "Could not locate button press handler." }
+$panel = $panel.Replace($buttonNeedle, $buttonReplacement)
+
+$shiftDelayNeedle = '        if (shiftKeyHeld_) {'
+$shiftDelayReplacement = '        if (shiftKeyHeld_ || rightHeldButtons_[static_cast<std::size_t>(kShiftButton)]) {'
+if (!$panel.Contains($shiftDelayNeedle)) { throw "Could not locate SHIFT timing logic." }
+$panel = $panel.Replace($shiftDelayNeedle, $shiftDelayReplacement)
+
+$mouseUpNeedle = @'
+        const int id = kButtons[active_.index].id;
+        if (id == kShiftButton)
+            break;  // latched or released by the click itself
+'@
+$mouseUpReplacement = @'
+        const int id = kButtons[active_.index].id;
+        if (rightHeldButtons_[static_cast<std::size_t>(id)])
+            break;  // right-click owns this button's release
+        if (id == kShiftButton)
+            break;  // latched or released by the click itself
+'@
+if (!$panel.Contains($mouseUpNeedle)) { throw "Could not locate button release handler." }
+$panel = $panel.Replace($mouseUpNeedle, $mouseUpReplacement)
+
+$heldNeedle = @'
+        const bool held = (active_.kind == Target::Kind::Button && &kButtons[active_.index] == &b) ||
+                          (b.id == kShiftButton && (shiftLatched_ || shiftForGesture_ || shiftKeyHeld_));
+        g.setColour(held ? juce::Colour(0xff4a4f58) : juce::Colour(0xff3a3e45));
+        g.fillRoundedRectangle(r, 5);
+'@
+$heldReplacement = @'
+        const bool rightHeld = rightHeldButtons_[static_cast<std::size_t>(b.id)];
+        const bool held = rightHeld || (active_.kind == Target::Kind::Button && &kButtons[active_.index] == &b) ||
+                          (b.id == kShiftButton && (shiftLatched_ || shiftForGesture_ || shiftKeyHeld_));
+        g.setColour(held ? juce::Colour(0xff4a4f58) : juce::Colour(0xff3a3e45));
+        g.fillRoundedRectangle(r, 5);
+        if (rightHeld) {
+            g.setColour(kOrange);
+            g.drawRoundedRectangle(r.expanded(2.0f), 6.0f, 2.0f);
+        }
+'@
+if (!$panel.Contains($heldNeedle)) { throw "Could not locate button held-state drawing code." }
+$panel = $panel.Replace($heldNeedle, $heldReplacement)
+Set-Content -Path $panelSourcePath -Value $panel -NoNewline -Encoding utf8
+
+Write-Host "Prepared hydra branding and persistent right-click button holds."
