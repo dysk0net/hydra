@@ -10,12 +10,12 @@ if (!(Test-Path $cmakePath) -or !(Test-Path $editorPath)) {
 
 $cmake = Get-Content -Raw $cmakePath
 $replacements = @{
-    'juce_add_plugin\(Sydrahynth' = 'juce_add_plugin(hydra'
-    'target_sources\(Sydrahynth' = 'target_sources(hydra'
-    'target_include_directories\(Sydrahynth' = 'target_include_directories(hydra'
-    'target_compile_definitions\(Sydrahynth' = 'target_compile_definitions(hydra'
-    'target_link_libraries\(Sydrahynth' = 'target_link_libraries(hydra'
-    'target_compile_options\(Sydrahynth' = 'target_compile_options(hydra'
+    'juce_add_plugin(Sydrahynth' = 'juce_add_plugin(hydra'
+    'target_sources(Sydrahynth' = 'target_sources(hydra'
+    'target_include_directories(Sydrahynth' = 'target_include_directories(hydra'
+    'target_compile_definitions(Sydrahynth' = 'target_compile_definitions(hydra'
+    'target_link_libraries(Sydrahynth' = 'target_link_libraries(hydra'
+    'target_compile_options(Sydrahynth' = 'target_compile_options(hydra'
     'PRODUCT_NAME "Sydrahynth"' = 'PRODUCT_NAME "hydra"'
     'COMPANY_NAME "sydrahynth"' = 'COMPANY_NAME "hydra"'
     'PLUGIN_MANUFACTURER_CODE Sydr' = 'PLUGIN_MANUFACTURER_CODE Hydr'
@@ -23,7 +23,7 @@ $replacements = @{
     'FORMATS VST3 LV2 Standalone' = 'FORMATS VST3 Standalone'
 }
 foreach ($pattern in $replacements.Keys) {
-    $cmake = [regex]::Replace($cmake, $pattern, [System.Text.RegularExpressions.MatchEvaluator]{ param($m) $replacements[$m.Value] })
+    $cmake = $cmake.Replace($pattern, $replacements[$pattern])
 }
 Set-Content -Path $cmakePath -Value $cmake -NoNewline -Encoding utf8
 
