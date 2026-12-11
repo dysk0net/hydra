@@ -128,7 +128,8 @@ Set-Content -Path $panelSourcePath -Value $panel -NoNewline -Encoding utf8
 # GCC/Clang umbrella header <x86intrin.h>.
 $busPath = Join-Path $root "src\bus.cpp"
 $bus = Get-Content -Raw $busPath
-$bus = $bus.Replace('#include <x86intrin.h>', '#if defined(_MSC_VER)`r`n#include <intrin.h>`r`n#else`r`n#include <x86intrin.h>`r`n#endif')
+$busReplacement = "#if defined(_MSC_VER)`r`n#include <intrin.h>`r`n#else`r`n#include <x86intrin.h>`r`n#endif"
+$bus = $bus.Replace('#include <x86intrin.h>', $busReplacement)
 Set-Content -Path $busPath -Value $bus -NoNewline -Encoding utf8
 
 Write-Host "Prepared hydra product metadata and persistent right-click button holds."
