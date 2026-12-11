@@ -22,6 +22,16 @@ $cmake = $cmake.Replace('PLUGIN_CODE Sdhy', 'PLUGIN_CODE Hydr')
 $cmake = $cmake.Replace('FORMATS VST3 LV2 Standalone', 'FORMATS VST3 Standalone')
 Set-Content -Path $cmakePath -Value $cmake -NoNewline -Encoding utf8
 
+# Upstream uses GCC/Clang warning switches. Translate them for MSVC so
+# cl.exe receives /W4 rather than interpreting -Wextra as /Wextra.
+Get-ChildItem -Path $root -Recurse -File -Include CMakeLists.txt,*.cmake | ForEach-Object {
+    $cmakeFile = Get-Content -Raw $_.FullName
+    $fixed = $cmakeFile.Replace('-Wall -Wextra', '$<$<CXX_COMPILER_ID:MSVC>:/W4> $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wall> $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wextra>')
+    if ($fixed -ne $cmakeFile) {
+        Set-Content -Path $_.FullName -Value $fixed -NoNewline -Encoding utf8
+    }
+}
+
 $editor = Get-Content -Raw $editorPath
 $editor = $editor.Replace('"Sydrahynth"', '"hydra"')
 Set-Content -Path $editorPath -Value $editor -NoNewline -Encoding utf8
