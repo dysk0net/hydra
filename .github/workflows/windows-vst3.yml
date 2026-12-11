@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   build-windows:
-    name: Build hydra VST3 (Windows x64)
+    name: Build hydra VST3 (Windows x64, Clang)
     runs-on: windows-latest
     steps:
       - name: Check out hydra and Sydrahynth foundation
@@ -20,14 +20,17 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Configure MSVC
+      - name: Configure MSVC environment
         uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
 
-      - name: Show toolchain
+      - name: Verify Clang/LLVM toolchain
         shell: pwsh
         run: |
+          $clang = Get-Command clang-cl -ErrorAction SilentlyContinue
+          if ($null -eq $clang) { throw "clang-cl was not found on the Windows runner." }
+          clang-cl --version
           cmake --version
           ninja --version
           cl
@@ -44,27 +47,30 @@ jobs:
         shell: pwsh
         run: ./scripts/prepare-windows.ps1
 
-      - name: Configure
+      - name: Configure with Clang in the MSVC environment
         shell: pwsh
-        run: cmake -S upstream -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DHYDRA_BUILD_PLUGIN=ON -DCMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake -DVCPKG_TARGET_TRIPLET=x64-windows "-DCMAKE_CXX_FLAGS=/I C:/vcpkg/installed/x64-windows/include"
+        run: |
+          cmake -S upstream -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DHYDRA_BUILD_PLUGIN=ON -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl -DCMAKE_CXX_EXTENSIONS=ON -DCMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake -DVCPKG_TARGET_TRIPLET=x64-windows "-DCMAKE_CXX_FLAGS=/I C:/vcpkg/installed/x64-windows/include"
+          if ($LASTEXITCODE -ne 0) { throw "CMake configuration failed." }
+          cmake -LA -N build | Select-String "CMAKE_CXX_COMPILER:FILEPATH|CMAKE_CXX_COMPILER:STRING|CMAKE_CXX_EXTENSIONS"
 
       - name: Build VST3
         shell: pwsh
-        run: cmake --build build --config Release --target Sydrahynth_VST3
+        run: |
+          cmake --build build --config Release --target Sydrahynth_VST3 --parallel 4
+          if ($LASTEXITCODE -ne 0) { throw "Clang Windows VST3 build failed." }
 
       - name: Locate VST3 bundle
         id: locate-vst3
         shell: pwsh
         run: |
           $bundle = Get-ChildItem -Path build -Directory -Filter "hydra.vst3" -Recurse | Select-Object -First 1
-          if ($null -eq $bundle) {
-            throw "Build completed but hydra.vst3 was not found."
-          }
+          if ($null -eq $bundle) { throw "Build completed but hydra.vst3 was not found." }
           "bundle_path=$($bundle.FullName)" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
       - name: Upload VST3
         uses: actions/upload-artifact@v4
         with:
-          name: hydra-windows-x64-vst3
+          name: hydra-windows-x64-vst3-clang
           path: ${{ steps.locate-vst3.outputs.bundle_path }}
           if-no-files-found: error
