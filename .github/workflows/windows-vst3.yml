@@ -46,7 +46,7 @@ jobs:
 
       - name: Configure
         shell: pwsh
-        run: cmake -S upstream -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DHYDRA_BUILD_PLUGIN=ON -DCMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake -DVCPKG_TARGET_TRIPLET=x64-windows
+        run: cmake -S upstream -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DHYDRA_BUILD_PLUGIN=ON -DCMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake -DVCPKG_TARGET_TRIPLET=x64-windows "-DCMAKE_CXX_FLAGS=/I C:/vcpkg/installed/x64-windows/include"
 
       - name: Build VST3
         shell: pwsh
