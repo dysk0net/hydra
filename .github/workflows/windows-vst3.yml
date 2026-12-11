@@ -32,21 +32,25 @@ jobs:
           ninja --version
           cl
 
+      - name: Install Boost for Dynarmic
+        shell: pwsh
+        run: vcpkg install boost:x64-windows
+
       - name: Fetch pinned native dependencies
         shell: bash
         run: bash upstream/scripts/fetch-deps.sh
 
-      - name: Apply hydra Windows branding and formats
+      - name: Apply hydra branding and right-click holds
         shell: pwsh
         run: ./scripts/prepare-windows.ps1
 
       - name: Configure
         shell: pwsh
-        run: cmake -S upstream -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DHYDRA_BUILD_PLUGIN=ON
+        run: cmake -S upstream -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DHYDRA_BUILD_PLUGIN=ON -DCMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake -DVCPKG_TARGET_TRIPLET=x64-windows
 
       - name: Build VST3
         shell: pwsh
-        run: cmake --build build --config Release --target hydra_VST3
+        run: cmake --build build --config Release --target Sydrahynth_VST3
 
       - name: Locate VST3 bundle
         id: locate-vst3
