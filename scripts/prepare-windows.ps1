@@ -132,4 +132,20 @@ $busReplacement = "#if defined(_MSC_VER)`r`n#include <intrin.h>`r`n#else`r`n#inc
 $bus = $bus.Replace('#include <x86intrin.h>', $busReplacement)
 Set-Content -Path $busPath -Value $bus -NoNewline -Encoding utf8
 
+# MSVC requires the standard header that defines std::array before Dynarmic's
+# coprocessor interface instantiates variants containing std::array.
+$cp15HeaderPath = Join-Path $root "src\cp15.h"
+$cp15Header = Get-Content -Raw $cp15HeaderPath
+if (!$cp15Header.Contains('#include <array>')) {
+    $cp15Header = $cp15Header.Replace('#include <cstdint>', "#include <array>`r`n#include <cstdint>")
+    Set-Content -Path $cp15HeaderPath -Value $cp15Header -NoNewline -Encoding utf8
+}
+
+# cpu.cpp also uses the x86 timestamp-counter intrinsic; use MSVC's header.
+$cpuPath = Join-Path $root "src\cpu.cpp"
+$cpu = Get-Content -Raw $cpuPath
+$cpu = $cpu.Replace('#include <x86intrin.h>', $busReplacement)
+Set-Content -Path $cpuPath -Value $cpu -NoNewline -Encoding utf8
+
+
 Write-Host "Prepared hydra product metadata and persistent right-click button holds."
