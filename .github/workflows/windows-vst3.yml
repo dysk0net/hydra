@@ -129,7 +129,7 @@ jobs:
             -DCMAKE_CXX_EXTENSIONS=ON `
             -DCMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake `
             -DVCPKG_TARGET_TRIPLET=x64-windows `
-            "-DCMAKE_CXX_FLAGS=/I C:/vcpkg/installed/x64-windows/include"
+            "-DCMAKE_CXX_FLAGS=/EHsc /I C:/vcpkg/installed/x64-windows/include"
 
           if ($LASTEXITCODE -ne 0) {
             throw "CMake configuration failed."
