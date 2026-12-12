@@ -1,3 +1,4 @@
+
 name: Windows VST3
 
 on:
@@ -12,8 +13,9 @@ permissions:
 
 jobs:
   build-windows:
-    name: Build hydra VST3 (Windows x64, Clang)
+    name: Build hydra VST3 (Windows x64, Clang 22)
     runs-on: windows-latest
+
     steps:
       - name: Check out hydra and Sydrahynth foundation
         uses: actions/checkout@v5
@@ -25,19 +27,88 @@ jobs:
         with:
           arch: x64
 
-      - name: Verify Clang/LLVM toolchain
+      - name: Install LLVM 22.1.0
         shell: pwsh
         run: |
-          $clang = Get-Command clang-cl -ErrorAction SilentlyContinue
-          if ($null -eq $clang) { throw "clang-cl was not found on the Windows runner." }
-          clang-cl --version
+          $installer = Join-Path $env:RUNNER_TEMP "LLVM-22.1.0-win64.exe"
+          $llvm = Join-Path $env:RUNNER_TEMP "LLVM22"
+
+          Invoke-WebRequest `
+            -Uri "https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.0/LLVM-22.1.0-win64.exe" `
+            -OutFile $installer
+
+          $process = Start-Process `
+            -FilePath $installer `
+            -ArgumentList "/S", "/D=$llvm" `
+            -Wait `
+            -PassThru
+
+          if ($process.ExitCode -ne 0) {
+            throw "LLVM installation failed."
+          }
+
+          $clang = Join-Path $llvm "bin/clang-cl.exe"
+
+          if (!(Test-Path $clang)) {
+            throw "LLVM 22 clang-cl was not installed."
+          }
+
+          "HYDRA_CLANG=$clang" |
+            Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+          (Join-Path $llvm "bin") |
+            Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Verify Clang and MSVC compatibility
+        shell: pwsh
+        run: |
+          $version = & $env:HYDRA_CLANG --version
+          $version
+
+          if (($version -join " ") -notmatch 'clang version 22\.1\.0') {
+            throw "Unexpected Clang version."
+          }
+
+          $source = Join-Path $env:RUNNER_TEMP "hydra-toolchain-test.cpp"
+          $exe = Join-Path $env:RUNNER_TEMP "hydra-toolchain-test.exe"
+
+          @'
+          #include <vector>
+          #include <iostream>
+
+          int main()
+          {
+              std::vector<int> v{42};
+              std::cout << v[0] << std::endl;
+              return v[0] != 42;
+          }
+          '@ | Set-Content -Path $source -Encoding utf8
+
+          & $env:HYDRA_CLANG /nologo /std:c++20 /EHsc $source "/Fe:$exe"
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "Clang/MSVC compatibility test failed."
+          }
+
+          & $exe
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "Toolchain test executable failed."
+          }
+
+          Write-Host "Clang 22 and MSVC compatibility test PASSED."
+
           cmake --version
           ninja --version
-          cl
 
       - name: Install Boost for Dynarmic
         shell: pwsh
-        run: vcpkg install boost:x64-windows
+        run: |
+          vcpkg install boost:x64-windows
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "Boost installation failed."
+          }
 
       - name: Fetch pinned native dependencies
         shell: bash
@@ -47,26 +118,57 @@ jobs:
         shell: pwsh
         run: ./scripts/prepare-windows.ps1
 
-      - name: Configure with Clang in the MSVC environment
+      - name: Configure with Clang 22
         shell: pwsh
         run: |
-          cmake -S upstream -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DHYDRA_BUILD_PLUGIN=ON -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl -DCMAKE_CXX_EXTENSIONS=ON -DCMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake -DVCPKG_TARGET_TRIPLET=x64-windows "-DCMAKE_CXX_FLAGS=/I C:/vcpkg/installed/x64-windows/include"
-          if ($LASTEXITCODE -ne 0) { throw "CMake configuration failed." }
-          cmake -LA -N build | Select-String "CMAKE_CXX_COMPILER:FILEPATH|CMAKE_CXX_COMPILER:STRING|CMAKE_CXX_EXTENSIONS"
+          cmake -S upstream -B build -G Ninja `
+            -DCMAKE_BUILD_TYPE=Release `
+            -DHYDRA_BUILD_PLUGIN=ON `
+            "-DCMAKE_C_COMPILER=$env:HYDRA_CLANG" `
+            "-DCMAKE_CXX_COMPILER=$env:HYDRA_CLANG" `
+            -DCMAKE_CXX_EXTENSIONS=ON `
+            -DCMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake `
+            -DVCPKG_TARGET_TRIPLET=x64-windows `
+            "-DCMAKE_CXX_FLAGS=/I C:/vcpkg/installed/x64-windows/include"
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "CMake configuration failed."
+          }
+
+          cmake -LA -N build |
+            Select-String "CMAKE_CXX_COMPILER|CMAKE_CXX_EXTENSIONS"
 
       - name: Build VST3
         shell: pwsh
         run: |
-          cmake --build build --config Release --target Sydrahynth_VST3 --parallel 4
-          if ($LASTEXITCODE -ne 0) { throw "Clang Windows VST3 build failed." }
+          cmake --build build `
+            --config Release `
+            --target Sydrahynth_VST3 `
+            --parallel 4
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "Clang Windows VST3 build failed."
+          }
 
       - name: Locate VST3 bundle
         id: locate-vst3
         shell: pwsh
         run: |
-          $bundle = Get-ChildItem -Path build -Directory -Filter "hydra.vst3" -Recurse | Select-Object -First 1
-          if ($null -eq $bundle) { throw "Build completed but hydra.vst3 was not found." }
-          "bundle_path=$($bundle.FullName)" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          $bundle = Get-ChildItem `
+            -Path build `
+            -Directory `
+            -Filter "hydra.vst3" `
+            -Recurse |
+            Select-Object -First 1
+
+          if ($null -eq $bundle) {
+            throw "Build completed but hydra.vst3 was not found."
+          }
+
+          Write-Host "VST3 bundle found: $($bundle.FullName)"
+
+          "bundle_path=$($bundle.FullName)" |
+            Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
       - name: Upload VST3
         uses: actions/upload-artifact@v4
